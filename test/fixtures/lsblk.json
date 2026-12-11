@@ -1,0 +1,14 @@
+{
+  "blockdevices": [
+    {"name": "/dev/nvme0n1", "size": "476.9G", "type": "disk", "fstype": null, "label": null, "parttypename": null, "mountpoints": [null], "model": "Samsung SSD 980",
+     "children": [
+       {"name": "/dev/nvme0n1p1", "size": "512M", "type": "part", "fstype": "vfat", "label": "ESP", "parttypename": "EFI System", "mountpoints": [null], "model": null},
+       {"name": "/dev/nvme0n1p2", "size": "476.4G", "type": "part", "fstype": null, "label": null, "parttypename": "Linux filesystem", "mountpoints": [null], "model": null}
+     ]},
+    {"name": "/dev/sda", "size": "931.5G", "type": "disk", "fstype": null, "label": null, "parttypename": null, "mountpoints": [null], "model": "WDC WD10EZEX  ",
+     "children": [
+       {"name": "/dev/sda1", "size": "931.5G", "type": "part", "fstype": "ext4", "label": "datos", "parttypename": "Linux filesystem", "mountpoints": ["/mnt/datos"], "model": null}
+     ]},
+    {"name": "/dev/sr0", "size": "1.2G", "type": "rom", "fstype": "iso9660", "label": "ARCH", "parttypename": null, "mountpoints": [null], "model": "QEMU DVD"}
+  ]
+}

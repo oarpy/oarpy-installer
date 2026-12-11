@@ -1,0 +1,4 @@
+# Las librerias de lib/ comparten variables globales entre archivos (S_*, F_*, PLAN_*), los
+# comandos del plan se escriben a proposito entre comillas simples, y los tests y los ganchos
+# (OARPY_RUNNER, traps) llaman funciones por nombre.
+disable=SC2034,SC2016,SC2153,SC2317

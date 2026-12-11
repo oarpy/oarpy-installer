@@ -1,0 +1,21 @@
+{
+  "language": "es_AR.UTF-8",
+  "keymap": "la-latin1",
+  "timezone": "America/Argentina/Buenos_Aires",
+  "partitionMode": "manual",
+  "esp": "/dev/vda1",
+  "formatEsp": false,
+  "root": "/dev/vda2",
+  "home": "/dev/vdb1",
+  "formatHome": false,
+  "luks": false,
+  "bootloader": "systemd-boot",
+  "username": "ana",
+  "hostname": "oarpy-manual-home",
+  "password": "oarpy-test-123",
+  "flavor": "arch",
+  "cpuLevel": "auto",
+  "extraPackages": [],
+  "kernelParams": ["console=ttyS0,115200"],
+  "chrootCommand": "touch /root/oarpy-chroot-ok"
+}

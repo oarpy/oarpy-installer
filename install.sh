@@ -1,25 +1,25 @@
 #!/usr/bin/env bash
-# oarpy-installer: arranque con un solo comando.
+# oarpy-installer: arranque con un solo comando desde el ISO live de Arch.
 #   curl -fsSL https://raw.githubusercontent.com/oarpy/oarpy-installer/main/install.sh | bash
-#   curl -fsSL https://raw.githubusercontent.com/oarpy/oarpy-installer/main/install.sh | bash -s -- --real
-# Los argumentos se pasan tal cual a `node app.ts`. Este script solo descarga el codigo, instala
-# Node en el ISO live de Arch (si falta) y lanza la app: no particiona ni toca discos. El modo
-# real queda gobernado por las puertas de seguridad de la propia app.
+#   curl -fsSL https://raw.githubusercontent.com/oarpy/oarpy-installer/main/install.sh | bash -s -- --headless --answers <archivo.json>
+# Los argumentos se pasan tal cual a `oarpy`. Este script solo descarga el codigo, instala gum en el ISO
+# live (la TUI lo necesita; jq y bash ya vienen en el ISO) y lanza el instalador: no particiona ni toca
+# discos. Lo que se borra lo decide el usuario en la TUI y lo controlan las puertas de seguridad.
 #
 # Variables: OARPY_REF (rama, tag o commit; por defecto main), OARPY_DIR (destino),
 # OARPY_SRC (checkout local, sin descarga), OARPY_KEEP=1 (no borrar el temporal),
-# OARPY_SHA256 (verifica el tarball), OARPY_SKIP_NPM=1 (no correr npm ci).
+# OARPY_SHA256 (verifica el tarball).
 set -euo pipefail
 
 main() {
   local repo="oarpy/oarpy-installer"
   local ref="${OARPY_REF:-main}"
-  local min_node=24
   local work="" owned=0 app_dir="" rc=0
 
   say() { printf '[oarpy] %s\n' "$*" >&2; }
   die() { say "ERROR: $*"; exit 1; }
 
+  # shellcheck disable=SC2317  # se llama desde el trap EXIT
   cleanup() {
     if [ "$owned" = 1 ] && [ -n "$work" ] && [ "${OARPY_KEEP:-0}" != 1 ]; then
       rm -rf -- "$work"
@@ -31,30 +31,31 @@ main() {
     grep -q 'archisobasedir=' /proc/cmdline 2>/dev/null && [ -d /run/archiso ]
   }
 
-  node_ok() {
-    command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1 || return 1
-    local major
-    major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null)" || return 1
-    [ "$major" -ge "$min_node" ] 2>/dev/null
+  has_arg() {
+    local a
+    for a in "${@:2}"; do [ "$a" = "$1" ] && return 0; done
+    return 1
   }
 
-  ensure_node() {
-    node_ok && return 0
+  # jq siempre (viene en el ISO); gum solo para la TUI. En el ISO live se instalan con pacman.
+  ensure_tools() {
+    local -a missing=()
+    command -v jq >/dev/null 2>&1 || missing+=(jq)
+    if ! has_arg --headless "$@"; then command -v gum >/dev/null 2>&1 || missing+=(gum); fi
+    [ "${#missing[@]}" = 0 ] && return 0
     if in_live_iso && [ "$(id -u)" = 0 ]; then
-      say "Node >= ${min_node} (y npm) no encontrado: instalando nodejs y npm con pacman en el ISO live..."
-      pacman -Sy --noconfirm --needed nodejs npm >&2 || die "fallo pacman al instalar nodejs y npm."
-      node_ok || die "despues de instalar, Node sigue sin cumplir la version >= ${min_node}."
+      say "Instalando ${missing[*]} con pacman en el ISO live..."
+      pacman -Sy --noconfirm --needed "${missing[@]}" >&2 || die "falló pacman al instalar ${missing[*]}."
       return 0
     fi
-    say "ERROR: hace falta Node.js >= ${min_node} y npm, y no se instalan solos fuera del ISO live de Arch."
-    say "En Arch y derivados: sudo pacman -S nodejs npm   (verifica que 'node --version' sea >= ${min_node})."
-    say "Alternativas: nvm (nvm install ${min_node}) o el paquete 'nodejs-lts-*' que corresponda."
+    say "ERROR: faltan ${missing[*]}, y solo se instalan solos dentro del ISO live de Arch."
+    say "En Arch y derivados: sudo pacman -S ${missing[*]}"
     exit 1
   }
 
   fetch_source() {
     if [ -n "${OARPY_SRC:-}" ]; then
-      [ -f "${OARPY_SRC}/app.ts" ] || die "OARPY_SRC=${OARPY_SRC} no contiene app.ts."
+      [ -x "${OARPY_SRC}/oarpy" ] || die "OARPY_SRC=${OARPY_SRC} no contiene el ejecutable oarpy."
       app_dir="$(cd "${OARPY_SRC}" && pwd)"
       say "Usando checkout local: ${app_dir}"
       return 0
@@ -87,39 +88,23 @@ main() {
     app_dir="${work}/src"
     mkdir -p -- "$app_dir"
     tar -xzf "$tarball" -C "$app_dir" --strip-components=1 || die "no se pudo extraer el tarball."
-    [ -f "${app_dir}/app.ts" ] || die "el tarball no contiene app.ts."
-  }
-
-  install_deps() {
-    if [ "${OARPY_SKIP_NPM:-0}" = 1 ]; then
-      say "OARPY_SKIP_NPM=1: se omite npm ci."
-      return 0
-    fi
-    say "Instalando dependencias (npm ci --omit=dev)..."
-    (cd "$app_dir" && npm ci --omit=dev --no-audit --no-fund >&2) || die "fallo npm ci."
-  }
-
-  has_arg() {
-    local a
-    for a in "${@:2}"; do [ "$a" = "$1" ] && return 0; done
-    return 1
+    [ -x "${app_dir}/oarpy" ] || die "el tarball no contiene el ejecutable oarpy."
   }
 
   fetch_source
-  ensure_node
-  install_deps
+  ensure_tools "$@"
 
-  say "Lanzando: node app.ts $*"
+  say "Lanzando: oarpy $*"
   # Sin exec: el trap EXIT necesita correr para borrar el temporal.
   if has_arg --headless "$@"; then
-    node "${app_dir}/app.ts" "$@" || rc=$?
+    "${app_dir}/oarpy" "$@" || rc=$?
   elif [ -t 0 ]; then
-    node "${app_dir}/app.ts" "$@" || rc=$?
+    "${app_dir}/oarpy" "$@" || rc=$?
   elif ( : </dev/tty ) 2>/dev/null; then
-    node "${app_dir}/app.ts" "$@" </dev/tty || rc=$?
+    "${app_dir}/oarpy" "$@" </dev/tty || rc=$?
   else
     say "ERROR: la TUI necesita una terminal y no hay /dev/tty disponible."
-    say "Ejecutalo asi: bash <(curl -fsSL https://raw.githubusercontent.com/${repo}/main/install.sh)"
+    say "Ejecutalo así: bash <(curl -fsSL https://raw.githubusercontent.com/${repo}/main/install.sh)"
     exit 1
   fi
   exit "$rc"
