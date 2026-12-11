@@ -1,0 +1,17 @@
+{
+  "language": "es_AR.UTF-8",
+  "keymap": "la-latin1",
+  "timezone": "America/Argentina/Buenos_Aires",
+  "disk": "/dev/vda",
+  "partitionMode": "wipe",
+  "luks": false,
+  "bootloader": "systemd-boot",
+  "username": "ana",
+  "hostname": "oarpy-cachyos-v4",
+  "password": "oarpy-test-123",
+  "flavor": "cachyos",
+  "cpuLevel": "auto",
+  "extraPackages": [],
+  "kernelParams": ["console=ttyS0,115200"],
+  "chrootCommand": "touch /root/oarpy-chroot-ok"
+}

@@ -1,0 +1,19 @@
+{
+  "name": "oarpy-installer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Prototipo (dry-run) de instalador de Arch Linux con TUI",
+  "scripts": {
+    "dev": "node app.ts",
+    "test": "node --test",
+    "screenshots": "node testing/render-png.ts",
+    "repo-check": "node testing/repo-check.ts"
+  },
+  "dependencies": {
+    "tui": "^0.4.1"
+  },
+  "devDependencies": {
+    "scriptc": "^0.5.2"
+  }
+}

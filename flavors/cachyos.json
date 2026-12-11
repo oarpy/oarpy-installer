@@ -1,0 +1,120 @@
+{
+  "id": "cachyos",
+  "name": "CachyOS",
+  "description": "Kernel linux-cachyos y repos optimizados por nivel de CPU (x86-64-v3 / v4 / znver4). Exige una CPU x86-64-v3 o superior; elegir mal el nivel deja el sistema sin arrancar.",
+  "repos": [
+    {
+      "name": "cachyos-znver4",
+      "include": "/etc/pacman.d/cachyos-v4-mirrorlist"
+    },
+    {
+      "name": "cachyos-core-znver4",
+      "include": "/etc/pacman.d/cachyos-v4-mirrorlist"
+    },
+    {
+      "name": "cachyos-extra-znver4",
+      "include": "/etc/pacman.d/cachyos-v4-mirrorlist"
+    },
+    {
+      "name": "cachyos-v4",
+      "include": "/etc/pacman.d/cachyos-v4-mirrorlist"
+    },
+    {
+      "name": "cachyos-core-v4",
+      "include": "/etc/pacman.d/cachyos-v4-mirrorlist"
+    },
+    {
+      "name": "cachyos-extra-v4",
+      "include": "/etc/pacman.d/cachyos-v4-mirrorlist"
+    },
+    {
+      "name": "cachyos-v3",
+      "include": "/etc/pacman.d/cachyos-v3-mirrorlist"
+    },
+    {
+      "name": "cachyos-core-v3",
+      "include": "/etc/pacman.d/cachyos-v3-mirrorlist"
+    },
+    {
+      "name": "cachyos-extra-v3",
+      "include": "/etc/pacman.d/cachyos-v3-mirrorlist"
+    },
+    {
+      "name": "cachyos",
+      "include": "/etc/pacman.d/cachyos-mirrorlist"
+    }
+  ],
+  "cpuLevels": {
+    "v3": [
+      "cachyos-v3",
+      "cachyos-core-v3",
+      "cachyos-extra-v3",
+      "cachyos"
+    ],
+    "v4": [
+      "cachyos-v4",
+      "cachyos-core-v4",
+      "cachyos-extra-v4",
+      "cachyos"
+    ],
+    "znver4": [
+      "cachyos-znver4",
+      "cachyos-core-znver4",
+      "cachyos-extra-znver4",
+      "cachyos"
+    ]
+  },
+  "placement": "before-core",
+  "architecture": "auto",
+  "keyring": {
+    "packages": [
+      "cachyos-keyring"
+    ],
+    "keys": [
+      {
+        "id": "F3B607488DB35A47",
+        "keyserver": "keyserver.ubuntu.com"
+      }
+    ]
+  },
+  "bootstrap": {
+    "mirrorDir": "https://mirror.cachyos.org/repo/x86_64/cachyos/",
+    "packages": [
+      "cachyos-keyring",
+      "cachyos-mirrorlist",
+      "cachyos-v3-mirrorlist",
+      "cachyos-v4-mirrorlist",
+      "pacman"
+    ]
+  },
+  "mirrorlist": {
+    "packages": [
+      "cachyos-mirrorlist",
+      "cachyos-v3-mirrorlist",
+      "cachyos-v4-mirrorlist"
+    ]
+  },
+  "kernel": {
+    "package": "linux-cachyos",
+    "headers": "linux-cachyos-headers"
+  },
+  "extraPackages": [
+    "cachyos-keyring",
+    "cachyos-mirrorlist",
+    "cachyos-v3-mirrorlist",
+    "cachyos-v4-mirrorlist"
+  ],
+  "notes": [
+    "Verificado 2026-12-10: nombres de repos por nivel (v3/v4/znver4 + [cachyos]), todos ANTES de [core]; v3 usa cachyos-v3-mirrorlist; v4 y znver4 usan cachyos-v4-mirrorlist (no existe mirrorlist znver4); [cachyos] usa cachyos-mirrorlist. Fuente: https://mirror.cachyos.org/cachyos-repo.tar.xz (cachyos-repo.sh + install-*.awk).",
+    "Verificado 2026-12-10: key F3B607488DB35A47 via keyserver.ubuntu.com + pacman-key --lsign-key; el script instala siempre los 4 paquetes (keyring + 3 mirrorlists) sin importar el nivel, y tambien el pacman propio de CachyOS. Fuente: cachyos-repo.sh.",
+    "Verificado 2026-12-10: el script escribe Architecture = auto para todos los niveles (no x86_64 x86_64_v3). Fuente: cachyos-repo.sh.",
+    "Verificado 2026-12-10: por debajo de x86-64-v3 el script no agrega repos (CachyOS no lo soporta), por eso v1/v2 no estan en cpuLevels y el paso Repositorios bloquea. Fuente: cachyos-repo.sh.",
+    "Verificado 2026-12-10: kernel linux-cachyos / linux-cachyos-headers. Fuente: https://mirror.cachyos.org/repo/x86_64/cachyos/",
+    "Verificado 2026-12-10: los archivos de bootstrap son versionados; no se fijan versiones: plan.ts resuelve el nombre actual desde el listado de bootstrap.mirrorDir. Referencia 2026-12-10 (solo informativa): cachyos-keyring-20240331-1-any, cachyos-mirrorlist-27-1-any, cachyos-v3-mirrorlist-27-1-any, cachyos-v4-mirrorlist-27-1-any, pacman-7.1.0.r9.g54d9411-6-x86_64. Fuente: https://mirror.cachyos.org/repo/x86_64/cachyos/",
+    "Verificado 2026-12-10: el script oficial detecta el nivel con /lib/ld-linux-x86-64.so.2 --help (\"supported, searched\") y znver con gcc -march=native (znver4|znver5, Zen 4 y Zen 5, y ademas exige v4). Aqui se usa /proc/cpuinfo (solo lectura); Zen 5 se mapea a znver4.",
+    "No confirmado: el fingerprint completo de la key (el script solo usa el ID de 16 hex F3B607488DB35A47).",
+    "No confirmado: si el repo plano [cachyos] funciona en CPUs anteriores a v3 (el script no lo agrega en ese caso).",
+    "Los repos se filtran por nivel de CPU con cpuLevels; el resto de la lista se ignora.",
+    "No se instala cachyos-settings ni nada de escritorio: eso lo decide el repo de UI."
+  ]
+}

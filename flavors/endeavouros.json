@@ -1,0 +1,55 @@
+{
+  "id": "endeavouros",
+  "name": "Otra: EndeavourOS",
+  "description": "Ejemplo de flavor extra: agregar una distro compatible es agregar un JSON en flavors/.",
+  "repos": [
+    {
+      "name": "endeavouros",
+      "include": "/etc/pacman.d/endeavouros-mirrorlist",
+      "sigLevel": "PackageRequired"
+    }
+  ],
+  "placement": "end",
+  "keyring": {
+    "packages": [
+      "endeavouros-keyring"
+    ],
+    "keys": [
+      {
+        "id": "0F20FADC599D1C46EB556455AED8858E4B9813F1",
+        "keyserver": "keyserver.ubuntu.com"
+      }
+    ]
+  },
+  "bootstrap": {
+    "mirrorDir": "https://mirror.alpix.eu/endeavouros/repo/endeavouros/x86_64/",
+    "packages": [
+      "endeavouros-keyring",
+      "endeavouros-mirrorlist"
+    ]
+  },
+  "mirrorlist": {
+    "packages": [
+      "endeavouros-mirrorlist"
+    ]
+  },
+  "kernel": {
+    "package": "linux",
+    "headers": "linux-headers"
+  },
+  "extraPackages": [
+    "endeavouros-keyring",
+    "endeavouros-mirrorlist"
+  ],
+  "notes": [
+    "Verificado 2026-12-10: [endeavouros] con Include = /etc/pacman.d/endeavouros-mirrorlist y paquetes endeavouros-keyring / endeavouros-mirrorlist; kernel linux de Arch. Fuente: https://raw.githubusercontent.com/endeavouros-team/EndeavourOS-ISO/main/airootfs/etc/pacman.conf y packages.x86_64 del mismo repo.",
+    "Verificado 2026-12-10: SigLevel oficial = PackageRequired. Fuente: pacman.conf del ISO de EndeavourOS (URL arriba).",
+    "Verificado 2026-12-10: la key 0F20FADC599D1C46EB556455AED8858E4B9813F1 es una de las 7 keys de confianza y es la que FIRMA los paquetes endeavouros-keyring y endeavouros-mirrorlist (su subclave de firma A367FB01AE54040E; comprobado con la firma .sig del mirror y con pacman -Sw en testing/repo-check.ts; la key 497AF5... NO firma esos paquetes y no sirve para el pacman -U). Fuente: https://raw.githubusercontent.com/endeavouros-team/keyring/master/endeavouros-trusted",
+    "Verificado 2026-12-10: ruta del mirror https://mirror.alpix.eu/endeavouros/repo/endeavouros/x86_64/. Los archivos son versionados y se resuelven desde el listado. Referencia 2026-12-10 (solo informativa): endeavouros-keyring-20231222-1-any, endeavouros-mirrorlist-26.10-1-any.",
+    "Camino de keys: se importa y firma la key 0F20FA... (hace falta para verificar el pacman -U del keyring); endeavouros-keyring trae las 7 keys. El Include del mirrorlist debe existir ANTES de pacman -Syy, por eso el orden es keyring -> mirrorlist -> repo -> -Syy.",
+    "Decision: el ISO de EndeavourOS pone [endeavouros] antes de [core], pero sobre Arch plano se agrega AL FINAL (placement = end) para no pisar paquetes de Arch.",
+    "No confirmado: la correspondencia entre las etiquetas de las 7 keys y sus fingerprints.",
+    "No confirmado: pagina oficial de la wiki que explique agregar el repo a un Arch plano.",
+    "Solo es un ejemplo para mostrar el formato de un perfil \"Otra\"."
+  ]
+}

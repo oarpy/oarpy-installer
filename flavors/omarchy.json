@@ -1,0 +1,49 @@
+{
+  "id": "omarchy",
+  "name": "Omarchy",
+  "description": "Solo el repo de paquetes de Omarchy sobre Arch. Nunca su configuracion de escritorio: chocaria con el repo de UI.",
+  "repos": [
+    {
+      "name": "omarchy",
+      "server": "https://pkgs.omarchy.org/stable/$arch",
+      "sigLevel": "Optional TrustAll"
+    }
+  ],
+  "placement": "end",
+  "channels": {
+    "stable": "https://pkgs.omarchy.org/stable/$arch",
+    "edge": "https://pkgs.omarchy.org/edge/$arch"
+  },
+  "archMirrorOverride": {
+    "enabled": false,
+    "stable": "https://stable-mirror.omarchy.org/$repo/os/$arch",
+    "edge": "https://mirror.omarchy.org/$repo/os/$arch"
+  },
+  "keyring": {
+    "packages": [
+      "omarchy-keyring"
+    ],
+    "keys": [
+      {
+        "id": "40DFB630FF42BCFFB047046CF0134EE680CAC571",
+        "keyserver": "keys.openpgp.org"
+      }
+    ]
+  },
+  "mirrorlist": {},
+  "kernel": {
+    "package": "linux",
+    "headers": "linux-headers"
+  },
+  "extraPackages": [],
+  "notes": [
+    "Verificado 2026-12-10: [omarchy] con Server = https://pkgs.omarchy.org/stable/$arch (canal edge: /edge/$arch) y SigLevel = Optional TrustAll. Fuente: default/pacman/pacman-stable.conf y pacman-edge.conf en https://github.com/basecamp/omarchy (ahora omacom/omarchy); base viva https://pkgs.omarchy.org/stable/x86_64/omarchy.db",
+    "Verificado 2026-12-10: key 40DFB630FF42BCFFB047046CF0134EE680CAC571 via keys.openpgp.org + pacman-key --lsign-key; paquete omarchy-keyring, que se instala DESPUES de agregar el repo. Fuente: install/preflight/pacman.sh.",
+    "Verificado 2026-12-10: [omarchy] va AL FINAL (despues de core/extra/multilib) para que solo aporte lo que Arch no tiene. Por eso placement = end.",
+    "Verificado 2026-12-10: Omarchy reemplaza la mirrorlist de Arch por la suya (stable: https://stable-mirror.omarchy.org/$repo/os/$arch, edge: https://mirror.omarchy.org/$repo/os/$arch). Fuente: default/pacman/mirrorlist-stable. Aqui archMirrorOverride esta DESACTIVADO (enabled = false); el plan solo lo usa si se activa.",
+    "Verificado 2026-12-10: channels.stable/edge es solo dato del perfil (por defecto stable); la UI no lo expone.",
+    "El kernel por defecto es el linux de Arch. El repo tambien ofrece linux-omarchy (opcional, no se instala).",
+    "No confirmado: que kernel instala el ISO x86_64 de Omarchy.",
+    "El repo tambien trae los meta-paquetes de escritorio omarchy y omarchy-settings: NUNCA instalarlos (chocan con el repo de UI del usuario). Posiblemente utiles en TTY: yay, kmscon."
+  ]
+}

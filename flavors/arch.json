@@ -1,0 +1,23 @@
+{
+  "id": "arch",
+  "name": "Arch (oficial)",
+  "description": "Repositorios oficiales de Arch. Es el perfil por defecto y el respaldo de cualquier flavor sin repos propios.",
+  "repos": [],
+  "placement": "end",
+  "keyring": {
+    "packages": [
+      "archlinux-keyring"
+    ],
+    "keys": []
+  },
+  "mirrorlist": {},
+  "kernel": {
+    "package": "linux",
+    "headers": "linux-headers"
+  },
+  "extraPackages": [],
+  "notes": [
+    "Sin repos adicionales: se usan [core], [extra] (y [multilib] si el usuario lo habilita) del pacman.conf del live.",
+    "La mirrorlist se regenera en el live con reflector antes de instalar."
+  ]
+}

@@ -1,0 +1,8 @@
+node_modules/
+tmp/
+vm/cache/
+vm/disks/
+vm/logs/
+screenshots/svg/
+*.log
+.DS_Store
