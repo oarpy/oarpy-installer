@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# oarpy-installer: instalador de Arch Linux y derivados en Bash con gum.
+#   ./oarpy                                       TUI: elegis todo, confirmas y se instala de verdad
+#   ./oarpy --headless --answers <archivo.json>   sin TUI: valida, ejecuta e imprime el progreso
+# BORRA lo que confirmes (un disco entero o las particiones elegidas) y solo corre dentro del ISO live
+# oficial de Arch: las puertas de seguridad (lib/gates.sh) fallan con salida 2 en cualquier otro lado.
+# Ver ARCHITECTURE.md.
+set -o nounset -o pipefail
+
+OARPY_ROOT=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
+for _lib in common flavors detect state packages plan describe answers gates execute cli logo ui; do
+  # shellcheck source=/dev/null
+  source "$OARPY_ROOT/lib/$_lib.sh"
+done
+unset _lib
+
+oarpy_main "$@"

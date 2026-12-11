@@ -1,22 +1,23 @@
 # oarpy-installer: arquitectura
 
-Instalador de Arch Linux al estilo Calamares, pensado para correr desde un ISO live.
-Este repositorio es un **prototipo en modo dry-run por defecto**: la TUI recorre todo el flujo y genera
-el plan de comandos, pero **nunca ejecuta nada** (ni particionado, ni `mkfs`, ni `pacstrap`,
-ni `pacman`, ni `arch-chroot`) y no escribe fuera de la carpeta del proyecto. Lo único que
-lee del sistema es `lsblk` y `/proc/cpuinfo`. La ejecución real existe solo detrás de `--real`
-y únicamente dentro de una VM descartable (sección 12).
+Instalador de Arch Linux y derivados escrito en **Bash con gum** (al estilo del configurador de
+Omarchy), pensado para correr desde la ISO live oficial de Arch. **Instala de verdad**: no hay modo
+simulación. Lo que el usuario confirma en el Resumen se borra y se instala; fuera de la ISO live las
+puertas de seguridad (sección 12) frenan antes de tocar nada.
 
 ```
-npm install
-npm run dev     # TUI (necesita una terminal real)
-npm test        # node --test
+./oarpy                                       # TUI (solo en la ISO live)
+./oarpy --headless --answers <archivo.json>   # sin TUI
+test/run.sh                                   # tests unitarios
 ```
+
+Dependencias: `bash` >= 5 y `jq` (los dos vienen en la ISO live) y `gum` para la TUI
+(`pacman -Sy gum`; `install.sh` lo instala). Sin Node, npm ni paso de build.
 
 ## 1. Fases del producto
 
-1. **Preguntas estilo Calamares**: idioma, teclado, zona horaria, disco (modo de
-   particionado, LUKS, bootloader), usuario/contraseña/hostname.
+1. **Preguntas estilo Calamares**: idioma, teclado, zona horaria, destino (disco entero o particiones
+   existentes, `/home` aparte, LUKS, bootloader), usuario/contraseña/hostname.
 2. **Elegir el "Arch flavor"**: CachyOS, Omarchy, Arch oficial u Otra. Cada flavor trae sus
    repos de pacman; si no tiene, se cae a los repos oficiales de Arch.
 3. **Configurar los repos del flavor** (keyring, mirrorlist, entradas de `pacman.conf`)
@@ -30,16 +31,16 @@ npm test        # node --test
 Las pantallas siguen el orden natural para el usuario (primero lo que conoce, después la
 distro y sus detalles). La ejecución sigue el orden que exige el sistema:
 
-| Pantallas | Ejecución (`src/plan.ts`) |
+| Pantallas | Ejecución (`lib/plan.sh`) |
 | --- | --- |
 | Idioma y teclado, Zona horaria | (se aplican dentro del chroot) |
-| Disco | 1. particionar, formatear y montar en `/mnt` |
+| Disco y particiones | 1. particionar (solo "borrar disco"), cifrar, formatear y montar en `/mnt` (y `/mnt/home`) |
 | Usuario | |
 | Flavor, Repositorios | 2. configurar repos **en el live** |
 | Paquetes base | 3. `pacstrap` |
-| | 4. fstab, locale, hostname, usuario y bootloader en chroot |
-| Resumen, Instalación | 5. shell en el chroot (`arch-chroot /mnt`) |
-| Listo | 6. cierre: `umount -R /mnt`, `cryptsetup close` (LUKS), reiniciar |
+| Resumen (confirmación escrita) | 4. fstab, locale, hostname, usuario y bootloader en chroot |
+| (terminal) | 5. shell en el chroot (`arch-chroot /mnt`) |
+| (terminal) | 6. cierre: `umount -R /mnt`, `cryptsetup close` (LUKS), reiniciar si el usuario quiere |
 
 Por qué no coinciden:
 
@@ -50,15 +51,30 @@ Por qué no coinciden:
   universal, pero su efecto (repos, kernel, paquetes) se necesita antes que casi todo lo demás.
 - **El particionado va primero en ejecución** porque `/mnt` tiene que estar montado para que
   `pacstrap` escriba ahí; las preguntas de disco solo *recogen* datos, nada se toca hasta
-  después del Resumen.
+  después de la confirmación del Resumen.
 
-La confirmación llega en el **Resumen**, que muestra todo el plan como texto. La pantalla
-**Instalación** solo simula el avance.
+La confirmación llega en el **Resumen**: muestra lo elegido, el plan completo (en un pager) y lo que se
+va a borrar; para instalar hay que escribir el destino (el disco, o la partición raíz en modo manual).
+Después la TUI se cierra y el ejecutor corre el plan en la terminal normal.
+
+### Destino: disco entero o particiones
+
+| Modo (`S_PARTITION_MODE`) | Qué se borra | ESP | Raíz | `/home` (opcional, `S_HOME`) |
+| --- | --- | --- | --- | --- |
+| `wipe` | el disco elegido entero (`wipefs` + `sgdisk`) | partición 1, 1 GiB, FAT32 | partición 2, ext4 | otra partición de **otro** disco |
+| `manual` | solo las particiones que se formatean | partición elegida; se formatea o se **reusa** (arranque dual) | partición elegida, se formatea en ext4 | otra partición distinta de la ESP y la raíz |
+
+`/home` en otra partición se formatea en ext4 o **se conserva** con sus datos (`S_FORMAT_HOME=0`: el plan
+verifica que tenga un sistema de archivos y, tras `useradd`, deja `/home/<usuario>` a nombre del
+usuario si ya existía). `genfstab` toma todos los montajes. Con LUKS se cifra solo la raíz: un `/home`
+en otra partición queda sin cifrar (la TUI y el Resumen lo dicen). En modo manual la TUI muestra la
+tabla de `lsblk` y puede abrir `cfdisk` (interactivo, tras la puerta 4 del disco) para crear o editar
+particiones antes de elegirlas.
 
 ## 3. Perfiles de flavor (`flavors/*.json`)
 
-Un archivo JSON por flavor. `src/flavors.ts` los carga y valida al arrancar; un perfil roto
-falla con un error que nombra el archivo.
+Un archivo JSON por flavor. `lib/flavors.sh` los valida con `jq` y los carga en variables `F_*`; un
+perfil roto falla con un error que nombra el archivo.
 
 ```jsonc
 {
@@ -90,6 +106,7 @@ falla con un error que nombra el archivo.
 ```
 
 - Cada repo lleva exactamente uno de `include` (mirrorlist) o `server` (URL directa).
+- Ningún texto puede tener saltos de línea ni tabs (se interpolan en comandos y se leen por líneas).
 - **Arch es el perfil por defecto y el respaldo**: `repos: []`. Un flavor sin repos, o un id
   desconocido, termina en Arch. `placement` decide dónde van los repos del flavor: `before-core`
   (CachyOS, con prioridad sobre Arch) o `end` (Omarchy, EndeavourOS: solo aportan lo que Arch no tiene).
@@ -103,7 +120,8 @@ CachyOS publica repos compilados para distintos niveles de microarquitectura. **
 nivel que la CPU no soporta deja un sistema que no arranca** (instrucciones ilegales en el
 kernel o en `glibc`), así que es la decisión de mayor riesgo del flujo.
 
-`src/detect.ts` lee `/proc/cpuinfo` (solo lectura) y calcula el nivel de forma acumulativa:
+`lib/detect.sh` lee `/proc/cpuinfo` (solo lectura, con `read`, sin procesos) y calcula el nivel de
+forma acumulativa:
 
 | Nivel | Requisito (flags de cpuinfo) | Repos |
 | --- | --- | --- |
@@ -117,14 +135,13 @@ Reglas de seguridad:
 - El valor por defecto es el nivel **detectado**. Si `/proc/cpuinfo` no se puede leer, se
   asume `v1` (el más seguro).
 - El usuario puede elegir otro nivel, pero uno **mayor al detectado se rechaza**
-  (`levelSupported`) y bloquea el avance de la pantalla Repositorios.
+  (`cpu_level_supported`) y bloquea el avance de la pantalla Repositorios.
 - El script oficial pone `Architecture = auto` para todos los niveles; el perfil lo declara
   (`"architecture": "auto"`) y el plan lo escribe en `pacman.conf`.
 - **Detección**: el script oficial de CachyOS (`cachyos-repo.sh`) mide el nivel con
   `/lib/ld-linux-x86-64.so.2 --help` (líneas `(supported, searched)`) y el znver con
   `gcc -march=native` (`znver4|znver5`, o sea Zen 4 y Zen 5, y además exige v4). Aquí se
-  sigue leyendo `/proc/cpuinfo` (solo lectura, sin spawn); AMD familia 25 y 26 (Zen 4 y Zen 5)
-  con `avx512_bf16` se mapean a `znver4`.
+  sigue leyendo `/proc/cpuinfo`; AMD familia 25 y 26 (Zen 4 y Zen 5) con `avx512_bf16` se mapean a `znver4`.
 - Se detecta el fabricante para elegir `amd-ucode` o `intel-ucode`.
 
 ## 5. Keyring y mirrorlist
@@ -151,7 +168,7 @@ suelen usar su propia mirrorlist. Para cada flavor, en el live y antes de `pacst
 ## 6. Paquetes mínimos
 
 Objetivo: un TTY que arranca, con red y lo necesario para clonar tu repo de UI a mano (`git`, y `base-devel` si se deja marcado). Los
-obligatorios (calculados en `src/packages.ts`, no se pueden desmarcar):
+obligatorios (calculados en `lib/packages.sh`, no se pueden desmarcar):
 
 `base`, kernel del flavor, `linux-firmware`, `networkmanager`, `sudo`, `git`, `nano`, el
 microcódigo (`amd-ucode` / `intel-ucode`), `grub` + `efibootmgr` si se eligió GRUB (systemd-boot
@@ -162,10 +179,10 @@ Opcionales: `base-devel` y headers del kernel (marcados por defecto), `vim`, `ne
 
 ## 7. Shell en el chroot (en lugar de un handoff automático)
 
-La instalación no ejecuta ningún repo de UI. Al terminar el plan base, la pantalla **Listo**
-explica el siguiente paso y, con Enter, el instalador deja la TUI y abre `arch-chroot /mnt`:
-una shell root interactiva en el sistema nuevo. Ahí el usuario hace lo que quiera, por
-ejemplo `su - <usuario>`, `git clone <tu-repo>`, `cd <repo> && ./install.sh`, y `exit` para volver.
+La instalación no ejecuta ningún repo de UI. Al terminar el plan base, el ejecutor imprime unos
+comandos de ejemplo y abre `arch-chroot /mnt` con la terminal heredada: una shell root interactiva en
+el sistema nuevo. Ahí el usuario hace lo que quiera, por ejemplo `su - <usuario>`,
+`git clone <tu-repo>`, `cd <repo> && ./install.sh`, y `exit` para volver.
 
 Por qué así:
 
@@ -182,10 +199,7 @@ Por qué así:
 Limitaciones del chroot: no hay systemd corriendo ni sesión real, así que servicios, dbus o
 `systemctl --user` pueden fallar; habilitar unidades con `systemctl enable` sí funciona.
 
-En este prototipo **Enter en Listo no lanza nada**: `src/chroot.ts` (`openChrootShell`, solo
-`dryRun`) restaura la terminal, imprime por stderr `arch-chroot /mnt` y los comandos del
-"Cierre", marcados como simulados. Ahí mismo está comentado dónde iría el `spawn` real
-(`stdio: "inherit"`, después de salir de la pantalla alternativa).
+Al salir de la shell sigue el cierre y `gum confirm` pregunta si reiniciar (por defecto, no).
 
 ## 8. Omarchy: solo el repo
 
@@ -199,52 +213,56 @@ Por eso el perfil toma **únicamente el repo de paquetes** (más su keyring) y:
 - nunca se ejecuta el instalador de Omarchy ni se copian sus dotfiles;
 - la UI final siempre es la del repo que el usuario instala a mano.
 
-## 9. Módulos del prototipo
+De Omarchy sí se toma el estilo del instalador: su configurador (`omacom/omarchy-iso`,
+`configs/airootfs/root/configurator`) es Bash con `gum`, y este instalador sigue esa forma.
+
+## 9. Módulos
 
 | Archivo | Rol |
 | --- | --- |
-| `app.ts` | entrada: `runApp` con alternate screen |
-| `src/wizard.ts` | layout (sidebar, panel, barra de atajos), navegación y teclas |
-| `src/state.ts` | estado fuera de la vista, pasos y validación |
-| `src/flavors.ts` | carga y valida `flavors/*.json` |
-| `src/detect.ts` | nivel de CPU y discos (solo lectura) |
-| `src/packages.ts` | paquetes obligatorios y opcionales |
-| `src/chroot.ts` | shell del chroot: dry-run solo imprime; real lanza `arch-chroot /mnt` con stdio heredado |
-| `src/real/gates.ts` | puertas de seguridad del modo real (puras, con probe inyectable) |
-| `src/real/answers.ts` | esquema estricto del JSON de `--answers` y su paso a `InstallState` |
-| `src/real/execute.ts` | ejecutor del plan con runner inyectable y líneas `OARPY-*` |
-| `src/real/runner.ts` | runner real: `bash -euo pipefail -c`, stdin por tubería |
-| `src/real/cli.ts` | argumentos y flujos (`--headless`, `--real`) sin TTY, testeables |
-| `src/plan.ts` | **puro**: estado → `{phase, description, command}[]` |
-| `src/simulate.ts` | avance simulado por reloj de frames |
-| `src/steps/*.ts` | una función de vista por paso |
+| `oarpy` | entrada: carga `lib/*.sh` y llama a `oarpy_main` |
+| `lib/common.sh` | rutas, `sh_quote`, `join_by`, `contains`, `unique_lines` |
+| `lib/flavors.sh` | valida (`jq`) y carga `flavors/*.json` en `F_*`; repos efectivos por nivel de CPU |
+| `lib/detect.sh` | nivel de CPU (`/proc/cpuinfo`), discos y particiones (`lsblk`, solo lectura) |
+| `lib/state.sh` | estado `S_*`, pasos, destino (`state_targets`, `state_wipe_targets`) y validación |
+| `lib/packages.sh` | paquetes obligatorios y opcionales |
+| `lib/plan.sh` | **puro**: estado → `PLAN_PHASE/DESC/CMD/SECRET/STDIN` |
+| `lib/describe.sh` | textos de Repositorios y Resumen |
+| `lib/answers.sh` | esquema estricto (`jq`) del JSON de `--headless` y su paso al estado |
+| `lib/gates.sh` | puertas de seguridad sobre funciones `probe_*` (los tests las reemplazan) |
+| `lib/execute.sh` | ejecutor del plan con runner intercambiable y líneas `OARPY-*` |
+| `lib/cli.sh` | argumentos, flujos headless e interactivo, `oarpy_main` |
+| `lib/logo.sh` | el avatar de GitHub en medios bloques (truecolor, 256 o 16 colores) |
+| `lib/ui.sh` | TUI con gum: una función por paso, `ui_run` |
+| `assets/avatar-{32,16}.txt` | grillas de colores del avatar (las genera `tools/avatar.sh`) |
+| `install.sh` | arranque con `curl` desde la ISO live |
+| `test/` | `run.sh` y los tests `*.test.sh` (probe y runner falsos en `test/lib.sh`) |
+| `tools/` | `repo-check.sh`, `screenshots.sh` (+ `ansi2html.awk`), `avatar.sh` |
+| `vm/` | `run.sh` (harness QEMU), `fetch-iso.sh`, `answers/*.json` |
 
-Notas de la TUI: la lista consume Enter, así que el avance con Enter sobre una lista se
-detecta en `onValueChange`; en los campos de texto las flechas mueven el cursor y `q`
-escribe, por eso ahí se avanza con Enter y se sale con Ctrl+C.
+Notas de la TUI: gum devuelve 0 al elegir, 1 con Esc y 130 con Ctrl+C. Esc vuelve un paso (o un
+sub-paso dentro de Disco y particiones), Ctrl+C pregunta si salir. Desde el Resumen se puede editar
+cualquier paso y volver. Antes de pedir la confirmación escrita se revalidan todos los pasos y se
+corren las puertas del destino, para avisar en la TUI y no después.
 
 ## 10. Pendientes
 
-Resueltos (probados, 2026-12-10/11; detalle en la sección 13):
+Resueltos:
 
-- ~~**`pacstrap` sin `-K` + copia de `gnupg`**~~: resuelto. Los sistemas instalados de todos
-  los flavors ejecutan `pacman -Sy` con las keys de su flavor (chequeos de arranque de la VM).
-- ~~**`Include` de un archivo con secciones antes de `[core]`**~~: resuelto con
-  `npm run repo-check` (`pacman-conf`) y las instalaciones en VM (CachyOS antes de `[core]`,
-  Omarchy y EndeavourOS al final).
-- ~~**Contraseña**~~: resuelto en modo real: va por stdin (`stdinSecret`), nunca en comandos ni logs.
+- ~~**`pacstrap` sin `-K` + copia de `gnupg`**~~, ~~**`Include` de un archivo con secciones antes de
+  `[core]`**~~, ~~**Contraseña por stdin**~~ (2026-12-10/11, ver sección 13).
+- ~~**Particionado manual**~~: particiones existentes para ESP, raíz y `/home` (también `/home` en otro
+  disco con "borrar disco"), con `cfdisk` desde la TUI.
+- ~~**Dependencia de Node**~~: reescrito en Bash con gum; en la ISO solo falta `gum`.
 
 Abiertos:
 
-- **Shell del chroot, camino interactivo**: el camino headless (`chrootCommand` →
-  `arch-chroot /mnt sh -c …`) está probado en la VM (se verifica el archivo marcador tras el
-  arranque). Sigue sin probar el camino de la TUI: diálogo de confirmación, `arch-chroot /mnt`
-  con stdio heredado y la pregunta de reinicio.
-- **BIOS/legacy**: el prototipo asume UEFI (ESP en `/mnt/boot`); falta el camino BIOS.
-- Falta: btrfs/subvolúmenes, swap/zram, multilib, particionado manual guiado (hoy solo
-  `cfdisk` y marcadores `<particion-...>`), selección real de idioma del live.
-- La edición de la contraseña enmascarada asume que se escribe al final del campo.
-- El harness `vm/run.ts` no tiene tests unitarios (solo se prueba ejecutándolo).
+- **Camino interactivo completo en VM**: la instalación real en VM corre por `--headless` (mismo
+  plan, mismas puertas, mismo ejecutor). La TUI se prueba con `tools/screenshots.sh` (vista previa
+  con entorno y ejecutor falsos); falta automatizar en VM la TUI real hasta la shell del chroot.
+- **BIOS/legacy**: el instalador asume UEFI (ESP en `/mnt/boot`).
+- Falta: btrfs/subvolúmenes, swap/zram, multilib, cifrar también un `/home` separado (crypttab con
+  keyfile), selección real de idioma del live.
 - Hechos sin confirmar (CachyOS: fingerprint completo de la key; Omarchy: kernel por defecto
   del ISO x86_64; EndeavourOS: etiqueta → fingerprint de las 7 keys): ver "No confirmado" en
   la sección 11.
@@ -297,7 +315,7 @@ https://raw.githubusercontent.com/endeavouros-team/EndeavourOS-ISO/main/packages
 | Dato | Estado |
 | --- | --- |
 | `[endeavouros]` + `Include = /etc/pacman.d/endeavouros-mirrorlist`; paquetes `endeavouros-keyring` y `endeavouros-mirrorlist`; ruta del mirror; kernel `linux` | Confirmado |
-| Key `0F20FADC599D1C46EB556455AED8858E4B9813F1` es una de las 7 keys de confianza y firma `endeavouros-keyring`/`-mirrorlist` (subclave `A367FB01AE54040E`) | Corregido: antes `497AF5...`, que no firma esos paquetes (hallado con `npm run repo-check`) |
+| Key `0F20FADC599D1C46EB556455AED8858E4B9813F1` es una de las 7 keys de confianza y firma `endeavouros-keyring`/`-mirrorlist` (subclave `A367FB01AE54040E`) | Corregido: antes `497AF5...`, que no firma esos paquetes (hallado con `tools/repo-check.sh`) |
 | `SigLevel` | Corregido: `PackageRequired` |
 | Ubicación | El ISO la pone antes de `[core]`; sobre Arch plano se usa `placement: "end"` para no pisar paquetes de Arch |
 | Orden | key → keyring (`pacman -U`, trae las 7 keys) → mirrorlist (`pacman -U`, el `Include` debe existir antes de `-Syy`) → repo → `pacman -Syy` |
@@ -311,31 +329,29 @@ https://raw.githubusercontent.com/endeavouros-team/EndeavourOS-ISO/main/packages
 - EndeavourOS: correspondencia entre las etiquetas de las 7 keys y sus fingerprints.
 - EndeavourOS: página oficial de la wiki para agregar el repo a un Arch plano.
 
-## 12. Modo real y modo headless
+## 12. Ejecución, modo headless y puertas de seguridad
 
-El modo real **solo** existe para correr dentro de una VM QEMU descartable arrancada desde el
-ISO oficial de Arch. El default sigue siendo dry-run.
+El instalador solo existe para correr dentro de la ISO live oficial de Arch: en una máquina real o en
+la VM de pruebas (`vm/`). No hay modo simulación.
 
 ### CLI
 
 ```
-node app.ts                                           # TUI, dry-run (nunca ejecuta nada)
-node app.ts --real                                    # TUI, ejecución real tras confirmar
-node app.ts --headless --answers <archivo.json>       # imprime el plan (dry-run) y sale 0
-node app.ts --real --headless --answers <archivo.json> # sin TUI: valida, ejecuta, imprime progreso
+./oarpy                                       # TUI: confirmación escrita y ejecución real
+./oarpy --headless --answers <archivo.json>   # sin TUI: valida, chequea las puertas, ejecuta
 ```
 
-Argumentos inválidos (`--headless` sin `--answers`, opciones desconocidas) salen con 2.
+Argumentos inválidos (`--headless` sin `--answers`, `--answers` sin `--headless`, opciones
+desconocidas, incluida la vieja `--real`) salen con 2.
 
-`--real` con TUI: las puertas 1-3 se chequean antes de dibujar; en el Resumen, Enter abre el
-diálogo "Esto BORRA <disco>. Escribí el nombre del disco para confirmar" (se acepta `/dev/vda` o
-`vda`). Al confirmar la TUI se cierra (pantalla alternativa abandonada), se re-chequean las
-cinco puertas con el disco elegido y el ejecutor corre el plan en la terminal normal. El paso
-"Shell en el chroot" lanza `arch-chroot /mnt` con `stdio: "inherit"` (`src/chroot.ts`), al salir
-sigue el cierre y se pregunta `¿Reiniciar ahora? [s/N]`. Las pantallas Instalación/Listo
-(simuladas) no se usan en modo real. El particionado manual (`cfdisk`) se rechaza en modo real.
+TUI: las puertas 1-3 se chequean antes de dibujar. En el Resumen, "Instalar" revalida todos los pasos,
+corre las puertas 4-5 del destino y pide escribir el destino ("Esto BORRA: … Escribí /dev/nvme0n1p2 (o
+nvme0n1p2) para confirmar"): el disco en modo `wipe`, la partición raíz en modo `manual`. Al confirmar,
+la TUI se cierra, se re-chequean las cinco puertas y el ejecutor corre el plan en la terminal normal.
+El paso "Shell en el chroot" lanza `arch-chroot /mnt` con la terminal heredada; al salir sigue el
+cierre y `gum confirm` pregunta si reiniciar.
 
-### Puertas de seguridad (`src/real/gates.ts`)
+### Puertas de seguridad (`lib/gates.sh`)
 
 Se chequean ANTES de ejecutar nada; cada falla imprime una razón en español
 (`PUERTA DE SEGURIDAD n/5 FALLÓ: ...`) y sale con **2**:
@@ -346,50 +362,57 @@ Se chequean ANTES de ejecutar nada; cada falla imprime una razón en español
    Un `mkdir /run/archiso` vacío no pasa;
 2. uid 0;
 3. existe `/sys/firmware/efi` (el plan es solo UEFI);
-4. el disco se **canoniza con `realpath`** (`/dev/live -> /dev/vdb` es `/dev/vdb`; el plan, el
-   estado y las puertas usan solo la ruta canónica, que debe ser una ruta `/dev/` simple), existe,
-   es un disco entero (`lsblk` TYPE=disk) y **falla cerrado**: se rechaza si
+4. cada destino (el disco en `wipe`; la ESP, la raíz y `/home` como particiones) se **canoniza con
+   `realpath`** (`/dev/disk/by-id/x -> /dev/nvme0n1`; el estado, el plan y las puertas usan solo la
+   ruta canónica, que debe ser una ruta `/dev/` simple), existe, es del tipo esperado (`lsblk` TYPE
+   `disk` o `part`) y **falla cerrado**: se rechaza si
    - él o cualquier hijo tiene punto de montaje (`lsblk -rno MOUNTPOINTS`) o swap activo (`/proc/swaps`);
-   - él o cualquier partición tiene un sistema `iso9660` (`lsblk -rno FSTYPE`): atrapa el ISO aunque
-     con `copytoram` ya no esté montado `/run/archiso/bootmnt` y `findmnt` no devuelva nada;
-   - es el disco del ISO según `findmnt /run/archiso/bootmnt` o según `/proc/cmdline`
-     (`archisosearchuuid=`/`archisolabel=` → `blkid -U`/`-L` → disco padre por `PKNAME`);
-   - alguna de esas consultas no se pudo hacer (`null`): "No se pudo comprobar ...", nunca pasa.
-   Que el disco de arranque sea desconocido no alcanza para rechazar si las demás comprobaciones
-   lo descartan; si no pueden descartarlo, se rechaza;
-5. si el disco no es virtio (`/dev/vd*`), hace falta `OARPY_I_KNOW_THIS_WIPES=<path canónico exacto>`.
+   - él o cualquier hijo tiene un sistema `iso9660` (atrapa el medio del ISO aunque con `copytoram` ya
+     no esté montado);
+   - es (o, si es una partición, está en) el disco del ISO según `findmnt /run/archiso/bootmnt` o según
+     `/proc/cmdline` (`archisosearchuuid=`/`archisolabel=` → `blkid -U`/`-L` → disco padre por `PKNAME`);
+   - alguna de esas consultas no se pudo hacer: "No se pudo comprobar ...", nunca pasa;
+   - en `wipe`, `/home` está en el disco que se borra; en `manual`, dos roles comparten partición;
+5. lo que se **borra o formatea** está confirmado: en la TUI, por la confirmación escrita; en
+   `--headless`, los dispositivos en discos virtio (`/dev/vd*`, la VM) pasan y cualquier otro tiene que
+   estar en `OARPY_I_KNOW_THIS_WIPES` (rutas canónicas separadas por espacios). Lo que se conserva (una
+   ESP reusada, un `/home` que no se formatea) no necesita confirmación.
 
-Son funciones puras sobre un `GateProbe` inyectable (fs, uid, lsblk, env); los tests usan probes
-falsos y comprueban que el probe real falla en este host.
+Son funciones sobre `probe_*` (solo lectura: `lsblk`, `findmnt`, `blkid`, `mountpoint`, `realpath`,
+`/proc`); los tests las redefinen con un probe falso (`test/lib.sh`) y comprueban que en este host
+fallan.
 
-### Respuestas (`src/real/answers.ts`)
+### Respuestas (`lib/answers.sh`)
 
 ```json
 { "language": "es_AR.UTF-8", "keymap": "la-latin1", "timezone": "America/Argentina/Buenos_Aires",
-  "disk": "/dev/vda", "partitionMode": "wipe", "luks": false, "bootloader": "systemd-boot",
-  "username": "ana", "hostname": "oarpy-vm", "password": "...", "flavor": "cachyos",
+  "partitionMode": "manual", "esp": "/dev/nvme0n1p1", "formatEsp": false, "root": "/dev/nvme0n1p2",
+  "home": "/dev/sda1", "formatHome": false,
+  "luks": false, "bootloader": "systemd-boot",
+  "username": "ana", "hostname": "oarpy", "password": "...", "flavor": "cachyos",
   "cpuLevel": "auto", "extraPackages": [], "kernelParams": ["console=ttyS0,115200"],
   "chrootCommand": "touch /root/oarpy-chroot-ok" }
 ```
 
-Obligatorias: `language keymap timezone disk username hostname password flavor`. Defaults:
-`partitionMode: "wipe"` (headless no admite `manual`), `luks: false`, `bootloader: "systemd-boot"`,
-`cpuLevel: "auto"` (usa `src/detect.ts`; también `v1 v2 v3 v4 znver4`), `extraPackages: []`,
-`kernelParams: []`. **Claves desconocidas = error.** Como los valores se interpolan en comandos
-de shell, además de `validateStep` (disco, usuario/hostname/contraseña, repos/nivel de CPU: los
-mismos validadores del asistente) hay formatos acotados para idioma, teclado, zona, disco,
-paquetes y parámetros del kernel. En headless solo se instala lo obligatorio más `extraPackages`
-(no se preseleccionan `base-devel`/headers como en la TUI). `kernelParams` se agrega a la línea
-`options` de la entrada de arranque (o a `GRUB_CMDLINE_LINUX`). `chrootCommand` es solo headless:
-el paso "Shell en el chroot" corre `arch-chroot /mnt sh -c <chrootCommand>`; sin él se omite.
-Con LUKS la frase de paso es la misma contraseña, por stdin y sin salto de línea.
+Obligatorias: `language keymap timezone username hostname password flavor`, más `disk` con
+`partitionMode: "wipe"` (el default) o `esp` y `root` con `"manual"`. Defaults: `luks: false`,
+`bootloader: "systemd-boot"`, `formatEsp: true`, `formatHome: true`, `home` ausente (dentro de la raíz),
+`cpuLevel: "auto"` (usa `lib/detect.sh`; también `v1 v2 v3 v4 znver4`), `extraPackages: []`,
+`kernelParams: []`. **Claves desconocidas = error**, y `disk` no se mezcla con `esp`/`root`. Como los
+valores se interpolan en comandos de shell, además de `state_validate` (destino, usuario/hostname/
+contraseña, repos/nivel de CPU: los mismos validadores del asistente) hay formatos acotados para idioma,
+teclado, zona, rutas, paquetes y parámetros del kernel; la contraseña no puede tener saltos de línea.
+En headless solo se instala lo obligatorio más `extraPackages`. `kernelParams` se agrega a la línea
+`options` de la entrada de arranque (o a `GRUB_CMDLINE_LINUX`). `chrootCommand` es solo headless: el
+paso "Shell en el chroot" corre `arch-chroot /mnt sh -c <chrootCommand>`; sin él se omite. Con LUKS la
+frase de paso es la misma contraseña, por stdin y sin salto de línea.
 
-### Ejecutor (`src/real/execute.ts`)
+### Ejecutor (`lib/execute.sh`)
 
-Corre los pasos en orden, cada uno con `bash -euo pipefail -c <command>` mediante un `Runner`
-inyectado (`src/real/runner.ts` es el real; los tests usan uno falso). Transmite la salida a
-stdout y la agrega a `/var/log/oarpy-installer.log`; justo antes de la fase Cierre la copia a
-`/mnt/var/log/oarpy-installer.log`. Líneas para el harness (consola serie):
+Corre los pasos en orden, cada uno con `bash -euo pipefail -c <command>` mediante un runner
+intercambiable (`OARPY_RUNNER`; `runner_bash` es el real, los tests usan uno falso). Transmite la
+salida a stdout y la agrega a `/var/log/oarpy-installer.log` (modo 0600); justo antes de la fase
+Cierre la copia a `/mnt/var/log/oarpy-installer.log`. Líneas para el harness (consola serie):
 
 ```
 OARPY-STEP <n>/<total> <descripción>        antes de cada paso
@@ -399,137 +422,123 @@ OARPY-RESULT: FAIL <n>/<total> <descripción> exit 1; no corre el Cierre ni el r
 ```
 
 **Limpieza y fallos.** El primer paso de storage es idempotente para reruns:
-`umount -R /mnt 2>/dev/null || true; cryptsetup close cryptroot 2>/dev/null || true`. Ante CUALQUIER
-fallo (un paso con código ≠ 0, el runner lanza, `interactiveShell`/`confirmReboot` lanzan) el
-ejecutor imprime `OARPY-RESULT: FAIL ...` (con la excepción en una línea previa), copia el log a
-`/mnt/var/log` solo si ese directorio existe, y hace `umount -R /mnt` y `cryptsetup close cryptroot`
-ignorando errores (también si la propia limpieza lanza); devuelve `ok: false` (exit 1), nunca un
-rechazo sin manejar.
+`umount -R /mnt 2>/dev/null || true; cryptsetup close cryptroot 2>/dev/null || true`. Ante un paso con
+código ≠ 0 el ejecutor imprime `OARPY-RESULT: FAIL ...`, copia el log a `/mnt/var/log` solo si ese
+directorio existe, y hace `umount -R /mnt` y `cryptsetup close cryptroot` ignorando errores; devuelve 1.
 
-Secretos: los pasos que necesitan la contraseña llevan `stdinSecret: "password"` (+ `stdinTemplate`,
-p. ej. `ana:{password}\n` para `chpasswd`) y un `command` sin secretos. El ejecutor la escribe
-solo por el stdin del proceso hijo; además filtra (`***`) cualquier aparición en la salida, para
-contraseñas de cualquier largo (≥1) y aunque llegue partida entre dos `onData` (cola de
-`len-1` caracteres entre chunks; se vacía al terminar cada comando). El log
-`/var/log/oarpy-installer.log` se crea con modo 0600. La
-vista dry-run (`displayCommand`) sigue mostrando `printf %s 'ana:<contraseña>' | ...`.
+Secretos: los pasos que necesitan la contraseña llevan `PLAN_SECRET=password` (+ `PLAN_STDIN`, p. ej.
+`ana:{password}\n` para `chpasswd`) y un comando sin secretos. El ejecutor la escribe con `printf` (un
+builtin: nunca aparece en argv ni en el entorno de ningún proceso) por el stdin del hijo; además filtra
+(`***`) cualquier aparición en la salida y en el log, línea por línea (la contraseña no tiene saltos de
+línea, así que nunca queda partida). La vista del plan (`display_command`) muestra
+`printf %s 'ana:<contraseña>' | ...`.
 
 ### Correcciones al plan para ejecución real
 
-- `cryptsetup luksFormat/open`: sin `--batch-mode` pedía "YES" y la frase de forma interactiva;
-  ahora `--batch-mode --key-file=-` con la contraseña por stdin.
-- `archlinux-keyring` se actualiza en el live para TODO flavor (`pacman -Sy --noconfirm archlinux-keyring`)
-  antes de iniciar/poblar el keyring, importar keys del flavor o instalar nada.
-- `pacman.conf`: el `pacman -U` del bootstrap de CachyOS/EndeavourOS puede pisar `/etc/pacman.conf`.
-  Antes del primer `pacman -U` se guarda `/etc/pacman.conf.oarpy-base` (solo si no existe, para que un
-  rerun no guarde un conf ya editado); justo después del último se restaura y se borra
-  `/etc/pacman.conf.pacnew`; recién ahí se aplican nuestras ediciones. Cada edición se verifica con
-  un paso propio que corta con un mensaje claro: `grep -q '^Include = .../oarpy-repos.conf$'` tras
-  colocar el drop-in, `grep -q '^Architecture = <arch>'` tras ajustarla, y antes de `-Syy`
-  `pacman-conf --repo-list` debe contener los repos esperados en orden (antes de `core` para
-  `before-core`; después de `core`/`extra` para `end`). Los tests ejecutan esos snippets con bash
-  contra archivos falsos para probar que fallan cuando la edición no se aplicó.
-- GRUB se instala dos veces: con `--bootloader-id=GRUB` (entrada NVRAM; si falla solo avisa) y con
-  `--removable` (`EFI/BOOT/BOOTX64.EFI`), para que arranque con NVRAM no persistente.
-- Faltaba `partprobe && udevadm settle` entre `sgdisk` y `mkfs`; se agregó (y `wipefs -af`).
-- `reflector` puede fallar o tardar (y choca con `reflector.service` del live): se frena el
-  servicio y, si falla, queda la mirrorlist del live en vez de abortar.
-- `bootstrapCommand`: un `grep` sin coincidencias con `pipefail` fallaba en silencio; ahora corta
-  con `No se encontró <paquete> en <mirror>` (testeado con un `curl` falso).
-- El `pacman.conf`, `oarpy-repos.conf` y mirrorlists del flavor se copian a `/mnt/etc` justo
-  después de `pacstrap` (antes de genfstab/locale/etc.): `pacstrap -C` no los copiaba.
-- Keyring del flavor en el destino: Omarchy no lo instalaba (`omarchy-keyring` no estaba en
-  `extraPackages`); ahora `requiredPackages` agrega `keyring.packages` de todo flavor con repos
-  propios, y `arch-chroot /mnt pacman-key --populate` (todos los keyrings instalados) corre
-  después de `pacstrap`. Antes de copiar `gnupg` al destino se cierran gpg-agent/dirmngr y se
-  borran los sockets `S.*`.
-- `hwclock --systohc` no aborta si la VM no tiene RTC; la zona horaria y el locale se verifican
-  (antes `ln -sf` o `sed` fallaban en silencio).
-- ESP montada con `umask=0077`; `mkdir -p /mnt/boot/loader/entries` antes de escribir la entrada.
-- El microcode solo se carga si su paquete está en la lista de `pacstrap` (mismo criterio por
-  vendor que `requiredPackages`, vía `ucodePackage`).
-- `kernelParams` en la entrada de arranque (y en GRUB).
+(Halladas con la implementación anterior en VM y mantenidas en el port a Bash; los tests las cubren.)
+
+- `cryptsetup luksFormat/open` con `--batch-mode --key-file=-` y la contraseña por stdin.
+- `archlinux-keyring` se actualiza en el live para TODO flavor antes de importar keys o instalar nada.
+- `pacman.conf`: antes del primer `pacman -U` del bootstrap se guarda `/etc/pacman.conf.oarpy-base`
+  (solo si no existe); después del último se restaura y se borra el `.pacnew`; cada edición se verifica
+  con un paso propio (`grep -q` del `Include` y de `Architecture`, y `pacman-conf --repo-list` en el
+  orden esperado antes de `-Syy`).
+- GRUB se instala dos veces: con `--bootloader-id=GRUB` (NVRAM; si falla solo avisa) y con `--removable`.
+- `partprobe && udevadm settle` entre `sgdisk` y `mkfs` (y `wipefs -af`).
+- `reflector` puede fallar: se frena el servicio y, si falla, queda la mirrorlist del live.
+- El bootstrap corta con `No se encontró <paquete> en <mirror>` si el listado no tiene el paquete.
+- `pacman.conf`, `oarpy-repos.conf` y mirrorlists del flavor se copian a `/mnt/etc` tras `pacstrap`.
+- El keyring del flavor se instala en el destino y `pacman-key --populate` corre en el chroot.
+- `hwclock --systohc` no aborta sin RTC; zona horaria y locale se verifican.
+- ESP montada con `umask=0077`; el microcode solo se carga si su paquete se instala.
 
 ### Arranque con curl (`install.sh`)
 
 `install.sh` (raíz del repo) permite arrancar con un solo comando, sin clonar nada:
 
-```
-curl -fsSL https://raw.githubusercontent.com/oarpy/oarpy-installer/main/install.sh | bash -s -- --real --headless --answers <archivo.json>
-```
+1. Descarga el tarball de `OARPY_REF` desde `codeload.github.com` (por defecto `main`), lo verifica si
+   hay `OARPY_SHA256`, imprime el commit (leído del encabezado pax del tarball) y lo extrae en un
+   directorio temporal.
+2. Si faltan `jq` o (para la TUI) `gum`, los instala con `pacman -Sy --noconfirm --needed` **solo**
+   dentro del ISO live y como root; en cualquier otro entorno aborta con instrucciones.
+3. Lanza `oarpy` con los argumentos recibidos. Con `--headless` no usa terminal; si no, la TUI lee de
+   `/dev/tty` cuando el script llega por pipe (si no hay `/dev/tty`, falla y sugiere `bash <(curl ...)`).
+4. Al salir borra el temporal (salvo `OARPY_KEEP=1`) y propaga el código de salida.
 
-Qué hace, en orden:
-
-1. Descarga el tarball de `OARPY_REF` desde `codeload.github.com` (por defecto `main`), lo
-   verifica si hay `OARPY_SHA256`, imprime el commit (leído del encabezado pax del tarball) y lo
-   extrae en un directorio temporal.
-2. Si falta Node >= 24 o npm, los instala con `pacman -Sy --noconfirm --needed nodejs npm`
-   **solo** dentro del ISO live de Arch y como root; en cualquier otro entorno aborta con
-   instrucciones y no toca el sistema.
-3. Corre `npm ci --omit=dev`.
-4. Lanza `node app.ts` con los argumentos recibidos. Con `--headless` no usa terminal; si no, la
-   TUI lee de `/dev/tty` cuando el script llega por pipe (si no hay `/dev/tty`, falla y sugiere
-   `bash <(curl ...)`).
-5. Al salir borra el temporal (salvo `OARPY_KEEP=1`) y propaga el código de salida.
-
-El script nunca es destructivo por sí mismo: no particiona ni toca discos. El modo real sigue
-gobernado por las cinco puertas de seguridad de la app.
-
-Variables de entorno:
+El script no particiona ni toca discos por sí mismo.
 
 | Variable | Efecto |
 | --- | --- |
 | `OARPY_REF` | rama, tag o commit a descargar (default `main`) |
 | `OARPY_DIR` | directorio de trabajo; si se define, no se borra |
-| `OARPY_SRC` | checkout local con `app.ts`: no descarga nada |
+| `OARPY_SRC` | checkout local con `oarpy`: no descarga nada |
 | `OARPY_KEEP=1` | conserva el temporal |
 | `OARPY_SHA256` | sha256 esperado del tarball; si no coincide, aborta |
-| `OARPY_SKIP_NPM=1` | omite `npm ci` |
 
-Riesgos:
-
-- Con `main` sin fijar se ejecuta lo que haya en la rama en ese momento, como root en el live.
-- `raw.githubusercontent.com` cachea unos 5 minutos: el `install.sh` servido puede no ser el último.
-- `pacman -Sy` en el live es una actualización parcial (refresca las bases sin actualizar el
-  resto); aceptable en un ISO efímero, no en un sistema instalado.
-- `npm ci` y el tarball usan el espacio en RAM/cow del ISO live; con poca RAM puede fallar.
-
-Recomendación: fijar `OARPY_REF` a un tag o commit y `OARPY_SHA256` al hash del tarball
-correspondiente.
+Riesgos: con `main` sin fijar se ejecuta lo que haya en la rama en ese momento, como root en el live;
+`raw.githubusercontent.com` cachea unos 5 minutos; `pacman -Sy` en el live es una actualización
+parcial (aceptable en un ISO efímero). Recomendación: fijar `OARPY_REF` a un tag o commit y
+`OARPY_SHA256` al hash del tarball correspondiente.
 
 ## 13. Pruebas
 
-Tres capas, de la más barata a la más real. Resultados al 2026-12-10/11.
+Tres capas, de la más barata a la más real.
 
 | Capa | Comando | Necesita | Qué prueba |
 | --- | --- | --- | --- |
-| Unitarias | `npm test` | nada | lógica pura, plan, puertas, ejecutor con runner falso, TUI |
-| Repos | `npm run repo-check` | red, sin root | repos/keys/mirrorlists reales de cada flavor |
-| VM | `node vm/run.ts <caso>` | QEMU/KVM, OVMF | instalación real + arranque del sistema instalado |
+| Unitarias | `test/run.sh` | bash, jq (shellcheck opcional) | plan, puertas con probe falso, ejecutor con runner falso, respuestas, particiones, `install.sh`, logo, shellcheck |
+| Repos | `tools/repo-check.sh` | red, sin root; pacman, fakeroot, unshare, bsdtar | repos/keys/mirrorlists reales de cada flavor |
+| VM | `vm/run.sh <caso>` | QEMU (KVM o TCG), OVMF | instalación real + arranque del sistema instalado |
 
-### `npm test`
+### `test/run.sh`
 
-`node --test` sobre `test/*.test.ts`: **123 tests, 122 pasan, 1 omitido** (shellcheck no está instalado; corrida del 2026-12-10).
-No usa red ni toca el host; los snippets de bash del plan se ejecutan contra archivos falsos.
+Cada `test/*.test.sh` define funciones `test_*`; cada una corre en su propio subshell con las
+librerías cargadas, el probe falso de las puertas y, donde hace falta, el runner falso del ejecutor.
+No usa red ni toca el host; los snippets de bash del plan se ejecutan contra archivos falsos
+(`pacman-conf`, `curl` y `pacman` falsos en un `PATH` temporal).
 
-### `npm run repo-check`
+Corrida del 2026-12-11: **62 tests, 62 pasan, 0 omitidos (con shellcheck 0.9.0 instalado)**.
 
-Sin root y con red (solo GET a los mirrors). Toma los comandos de repos de `generatePlan`,
+### Equivalencia con la implementación anterior (TypeScript)
+
+Antes de borrar el código TypeScript se generaron los planes de las dos implementaciones para todas
+las combinaciones de flavor (4) × LUKS × bootloader × vendor de CPU (3) × nivel de CPU (4) × disco
+(`vda`, `nvme0n1`) × parámetros del kernel × paquetes opcionales (3), con fase, descripción,
+comando, secreto, stdin y vista: **byte a byte idénticos** en modo "borrar disco" (2304 planes) y en el
+modo manual viejo (antes del rediseño). La salida de `--headless` también coincidió para todos los
+`vm/answers/*.json` y para JSON inválidos (solo cambia el texto del error del parser de JSON).
+
+### `tools/repo-check.sh`
+
+Sin root y con red (solo GET a los mirrors). Toma los comandos de repos de `plan_generate`,
 los reescribe a una raíz temporal bajo `tmp/repo-check/<caso>/` y los ejecuta ahí; luego usa
 `pacman`/`pacman-conf` con `--config`/`--dbpath` propios. No toca `/etc`, `/var/lib/pacman` ni
 el keyring del host. Casos: `arch`, `cachyos-v3`, `cachyos-v4`, `cachyos-znver4`, `omarchy`,
 `endeavouros`. Comprueba: edición de `pacman.conf`, orden de `pacman-conf --repo-list`,
 mirrorlists resueltas y descargadas del listado, `pacman -Sy` con `SigLevel` real (con keyring
-vacío y con la key importada) y la firma de paquetes con `-Sw`. Encontró la key equivocada de
-EndeavourOS (ahora `0F20FADC…`, sección 11).
+vacío y con la key importada), la firma de paquetes con `-Sw` y que la lista de `pacstrap` resuelva.
+Encontró la key equivocada de EndeavourOS (ahora `0F20FADC…`, sección 11).
+
+Corrida del 2026-12-11 en un host Ubuntu 24.04 con `pacman` 6.0.2: `arch`, `cachyos-v4`, `cachyos-znver4`,
+`omarchy` y `endeavouros` pasan todos sus chequeos (orden de repos, servers, mirrorlists resueltas del
+listado, `pacman -Sy`, paquetes en el repo esperado y la lista de `pacstrap`). `cachyos-v3` pasa todo
+salvo "la lista de `pacstrap` resuelve": el `pacman` 6.0.2 de Ubuntu no acepta paquetes
+`x86_64_v3` con `Architecture = auto` (`does not have a valid architecture`); el pacman 7 de la ISO sí
+(ver los resultados de VM de CachyOS). En ese host `pacman-key --populate archlinux` del keyring
+temporal falla (exit 92: el keyring de Arch no está donde lo busca el pacman de Ubuntu), así que las
+firmas no se verificaron ahí; en un host Arch se verifican como antes.
 
 ### VM (`vm/`, ver `vm/README.md`)
 
-ISO oficial de Arch verificada (sha256 + firma PGP), QEMU/KVM con OVMF (UEFI). Fase 1: el
-instalador corre headless en el live (`node app.ts --real --headless --answers ...`) y apaga.
-Fase 2: arranca el disco instalado y chequea por consola serie (kernel, hostname,
-`systemctl is-system-running`, archivo marcador de `chrootCommand`, repos, `pacman -Sy`, red,
-NetworkManager, `/boot`, `console=ttyS0`, y según el caso LUKS, GRUB, nivel de CPU).
+ISO oficial de Arch verificada (sha256 + firma PGP), QEMU con OVMF (UEFI). Fase 1: el instalador
+corre headless en el live (`/oarpy/oarpy --headless --answers ...`) y apaga. Fase 2: arranca el disco
+instalado y chequea por consola serie (kernel, hostname, `systemctl is-system-running`, archivo
+marcador de `chrootCommand`, repos, `pacman -Sy`, red, NetworkManager, `/boot`, `console=ttyS0`, y
+según el caso LUKS, GRUB, nivel de CPU o `/home` conservado en otro disco).
+
+Implementación en Bash (2026-12-11): @@VM@@
+
+Implementación anterior en TypeScript (2026-12-10/11; mismo plan, ver "Equivalencia"):
 
 Resultados (fuente: `vm/logs/matrix-summary.txt`, `vm/logs/summary.txt` y los logs por caso;
 "—" = no figura en los logs):
@@ -548,11 +557,11 @@ Resultados (fuente: `vm/logs/matrix-summary.txt`, `vm/logs/summary.txt` y los lo
 | `cachyos-v2-blocked` (Nehalem) | PASS 6/6: el instalador se niega (exit 2) y el disco queda intacto | — | — | v2 | 0m29s |
 | `curl-arch` | PASS 11/11 | `7.3.8-arch1-1` | `core extra` | — | 4m05s |
 
-El caso `curl-arch` corre `cat install.sh | bash -s -- --real --headless …` dentro del ISO live, sin Node preinstalado, y descarga el código publicado desde GitHub (no el checkout local).
+El caso `curl-arch` corría `cat install.sh | bash -s -- --real --headless …` dentro del ISO live y bajaba el código publicado desde GitHub.
 
 Los casos base se corrieron primero con un conjunto de 10 chequeos (el chequeo de `cmdline` se agregó después); `arch` se volvió a correr tras la matriz con 11 chequeos. La columna de nivel de CPU de los flavors que no son CachyOS es lo que detectó el instalador (solo afecta a los repos de CachyOS).
 
-La detección de nivel de CPU del instalador (`src/detect.ts`) coincidió con el método oficial
+La detección de nivel de CPU de esa implementación (`src/detect.ts`, hoy `lib/detect.sh` con las mismas reglas) coincidió con el método oficial
 de `ld.so --help` (los niveles `x86-64-v*` soportados) en todos los casos de la matriz.
 
 ### Bugs que solo aparecieron ejecutando de verdad

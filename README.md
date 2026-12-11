@@ -1,92 +1,94 @@
 # oarpy-installer
 
-Instalador estilo Calamares para Arch Linux y derivados (CachyOS, Omarchy,
-EndeavourOS y Arch oficial), en una TUI escrita en TypeScript con la librería
-`tui` (Node >= 24). Instala una base mínima que arranca en TTY y, al final, abre
-una shell `arch-chroot /mnt` para que instales a mano tu repo de escritorio.
+Instalador de Arch Linux y derivados (CachyOS, Omarchy, EndeavourOS y Arch oficial) escrito en
+**Bash con [gum](https://github.com/charmbracelet/gum)**, al estilo del configurador de Omarchy. El logo
+es mi avatar de GitHub, dibujado en la terminal. Instala una base mínima que arranca en TTY y, al final,
+abre una shell `arch-chroot /mnt` para que instales a mano tu repo de escritorio.
 
-![Selección de flavor](screenshots/05-flavor.png)
+Se puede borrar un disco entero o **elegir particiones existentes**: por ejemplo, la raíz en el NVMe y
+`/home` en un HDD, formateándolo o conservando sus datos.
 
-## ⚠ Estado: prototipo
+![Bienvenida](screenshots/01-bienvenida.png)
 
-- Por defecto es una **simulación (dry-run)**: recorre todo el flujo y genera el
-  plan de comandos, pero no toca nada.
-- El modo real (`--real`) **BORRA el disco elegido** y solo corre dentro de la
-  ISO live oficial de Arch. Antes de ejecutar nada se chequean 5 puertas de
-  seguridad; si una falla, sale con código 2:
+## ⚠ Instala de verdad
+
+- No hay modo simulación: lo que confirmás en el Resumen **se borra y se instala**.
+- Solo corre **dentro de la ISO live oficial de Arch**, en UEFI y como root. En cualquier otro lado
+  las puertas de seguridad (`lib/gates.sh`) frenan antes de tocar nada y sale con código 2:
   1. la ISO live de archiso es real (no un directorio falso);
   2. se corre como root (uid 0);
   3. el sistema arrancó en UEFI (`/sys/firmware/efi`);
-  4. el disco es un disco entero, sin montajes ni swap, sin `iso9660` y no es el
-     disco del propio ISO (si no se puede comprobar, se rechaza);
-  5. si el disco no es virtio, hace falta `OARPY_I_KNOW_THIS_WIPES=<ruta exacta>`.
-- Probado de punta a punta solo en VMs QEMU.
+  4. cada destino (disco o partición) existe, no está montado ni en swap, no es `iso9660` y no es
+     (ni está en) el medio de la ISO; si algo no se puede comprobar, se rechaza;
+  5. lo que se borra está confirmado: en la TUI escribiendo el nombre del destino; en `--headless`,
+     los discos virtio (la VM de pruebas) pasan y cualquier otro necesita
+     `OARPY_I_KNOW_THIS_WIPES="<ruta> [<ruta>...]"`.
+- Probado de punta a punta en VMs QEMU (ver [vm/README.md](vm/README.md)).
 
-## Instalación rápida
+## Instalación rápida (desde la ISO live)
 
-> **⚠ Prototipo.** El modo real (`--real`) **BORRA el disco elegido** y solo corre dentro
-> de la ISO live oficial de Arch. Por defecto todo es una simulación (dry-run).
-
-`install.sh` solo descarga el código, instala Node >= 24 si estás en la ISO live de Arch y
-lanza la app; no particiona ni toca discos. Los argumentos después de `--` se pasan a
-`node app.ts`. Leé el script antes de ejecutarlo:
+`install.sh` descarga el código, instala `gum` con pacman si falta (`bash` y `jq` ya vienen en la ISO) y
+lanza el instalador; el script en sí no toca discos. Leelo antes de ejecutarlo:
 
 ```
 curl -fsSL https://raw.githubusercontent.com/oarpy/oarpy-installer/main/install.sh | less
 ```
 
-Simulación (dry-run, no ejecuta nada):
+TUI:
 
 ```
 curl -fsSL https://raw.githubusercontent.com/oarpy/oarpy-installer/main/install.sh | bash
-```
-
-Instalación real, **solo dentro de la ISO live de Arch (borra el disco elegido)**:
-
-```
-curl -fsSL https://raw.githubusercontent.com/oarpy/oarpy-installer/main/install.sh | bash -s -- --real
 ```
 
 Alternativa sin pipe (mantiene la terminal interactiva en stdin):
 
 ```
 bash <(curl -fsSL https://raw.githubusercontent.com/oarpy/oarpy-installer/main/install.sh)
-bash <(curl -fsSL https://raw.githubusercontent.com/oarpy/oarpy-installer/main/install.sh) --real
 ```
 
-Con `curl | bash` la TUI toma el teclado de `/dev/tty`; si no existe, usá la forma `bash <(curl ...)`.
-
-Variables de entorno: `OARPY_REF` (rama, tag o commit; por defecto `main`, conviene fijar un
-tag o commit), `OARPY_SHA256` (verifica el tarball), `OARPY_DIR` (carpeta de descarga),
-`OARPY_KEEP=1` (no borrar la descarga), `OARPY_SRC=<dir>` (usa un checkout local, sin descarga),
-`OARPY_SKIP_NPM=1`.
+Sin TUI, con un archivo de respuestas:
 
 ```
-curl -fsSL https://raw.githubusercontent.com/oarpy/oarpy-installer/main/install.sh | OARPY_REF=<tag-o-commit> bash
+curl -fsSL https://raw.githubusercontent.com/oarpy/oarpy-installer/main/install.sh | bash -s -- --headless --answers respuestas.json
 ```
 
-Fuera de la ISO live el script no instala nada: si falta Node >= 24 te dice cómo instalarlo
-y sale con 1. `--real` fuera de la ISO live sigue rechazado por la puerta de seguridad 1.
+Variables de entorno: `OARPY_REF` (rama, tag o commit; por defecto `main`, conviene fijar un tag o
+commit), `OARPY_SHA256` (verifica el tarball), `OARPY_DIR` (carpeta de descarga), `OARPY_KEEP=1` (no
+borrar la descarga), `OARPY_SRC=<dir>` (usa un checkout local, sin descarga).
 
 ## Uso
 
 ```
-npm install
-npm run dev                                    # TUI simulada (necesita una terminal real)
-node app.ts --headless --answers <json>        # imprime el plan, sin ejecutar nada
-npm test                                       # tests unitarios (node --test)
-npm run screenshots                            # regenera las capturas en screenshots/
-npm run repo-check                             # comprueba repos/keys reales de cada flavor (red, sin root)
+./oarpy                                       # TUI (solo en la ISO live)
+./oarpy --headless --answers <archivo.json>   # sin TUI (ver ARCHITECTURE.md, sección 12)
+test/run.sh                                   # tests unitarios (sin red ni root)
+tools/repo-check.sh                           # repos/keys reales de cada flavor (red, sin root)
+tools/screenshots.sh                          # regenera screenshots/ (vista previa con entorno falso)
+tools/avatar.sh [usuario]                     # regenera el logo desde el avatar de GitHub
+vm/run.sh <caso|all|matrix>                   # instalación real en QEMU (ver vm/README.md)
 ```
 
-Modo real, **solo dentro de la ISO live oficial de Arch y borra el disco elegido**:
+Necesita `bash` >= 5, `jq` y `gum` (en la ISO live: `pacman -Sy gum`). No usa Node ni npm.
 
-```
-node app.ts --real                             # TUI, pide confirmar el nombre del disco
-node app.ts --real --headless --answers <json> # sin TUI
-```
+## Pasos de la TUI
 
-Pruebas en VM (QEMU/KVM): ver [vm/README.md](vm/README.md).
+Bienvenida → Idioma y teclado → Zona horaria → **Disco y particiones** → Usuario → Flavor →
+Repositorios → Paquetes base → Resumen (confirmación escrita) → instalación en la terminal → shell en
+el chroot → desmontar y ofrecer reiniciar.
+
+En **Disco y particiones**:
+
+- **Borrar un disco entero**: GPT con ESP de 1 GiB + raíz ext4.
+- **Elegir particiones existentes**: ESP (se puede reusar sin formatear, para arranque dual), raíz
+  (se formatea en ext4) y `/home`. Desde ahí se puede abrir `cfdisk` para crear o editar particiones.
+- En los dos modos, `/home` puede ir **dentro de la raíz** o en **otra partición de otro disco**, que se
+  formatea en ext4 o se conserva con sus datos (si ya existía `/home/<usuario>`, queda a su nombre).
+- Opcional: raíz cifrada con LUKS2 (`/home` en otra partición no se cifra) y systemd-boot o GRUB.
+
+| | |
+| --- | --- |
+| ![Modo](screenshots/04-disco-modo.png) | ![Raíz](screenshots/06-particion-raiz.png) |
+| ![/home](screenshots/07-particion-home.png) | ![Confirmar](screenshots/14-confirmar.png) |
 
 ## Flavors
 
@@ -104,19 +106,20 @@ Detalle y fuentes de cada repo: [ARCHITECTURE.md](ARCHITECTURE.md), sección 11.
 
 ## Pruebas
 
-- `npm test`: tests unitarios (plan, puertas de seguridad, ejecutor con runner falso, TUI).
-- `npm run repo-check`: repos, keys y mirrorlists reales de cada flavor.
-- VM: 10 casos con instalación real y arranque del sistema instalado: los 4 flavors,
-  LUKS, GRUB, CachyOS v3/v4/znver4 y el bloqueo en v2.
+- `test/run.sh`: tests unitarios en Bash (plan, puertas con probe falso, ejecutor con runner falso,
+  respuestas, particiones, `install.sh`, shellcheck).
+- `tools/repo-check.sh`: repos, keys y mirrorlists reales de cada flavor.
+- `vm/run.sh`: instalación real en QEMU y arranque del sistema instalado.
 
 Resultados y detalle en [ARCHITECTURE.md](ARCHITECTURE.md), sección 13.
 
 ## Limitaciones
 
 - Solo UEFI.
-- Sin btrfs, swap ni multilib.
-- Sin particionado manual guiado.
-- El modo real con pantalla (TUI) está sin probar; lo probado es el modo `--headless`.
+- Raíz en ext4; sin btrfs, swap ni multilib.
+- Con LUKS se cifra solo la raíz: un `/home` en otra partición queda sin cifrar.
+- El camino interactivo completo (TUI → instalación → shell del chroot) se probó en partes: la
+  instalación real en VM es la de `--headless`, que usa el mismo plan y el mismo ejecutor.
 
 ## Nota sobre las credenciales de prueba
 
