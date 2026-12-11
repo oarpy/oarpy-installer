@@ -74,8 +74,6 @@ node vm/run.ts --smoke       # prueba la plomeria sin instalador (~1 min)
 node vm/run.ts <caso>        # un caso de la tabla (ej. arch-luks, cachyos-v3)
 node vm/run.ts matrix        # los 6 casos de la matriz, en serie (~20 min)
 node vm/run.ts all           # los cuatro flavors base, en serie
-node vm/run.ts <caso>        # un caso de la tabla CASES de run.ts (ver abajo)
-node vm/run.ts matrix        # los 6 casos nuevos en serie -> vm/logs/matrix-summary.txt
 node vm/run.ts clean         # borra vm/disks/* (la cache de la ISO se conserva)
 ```
 Un caso desconocido imprime el uso y sale con 2.

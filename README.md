@@ -79,4 +79,4 @@ solo para la VM descartable.
 
 ## Licencia
 
-Sin licencia todavía.
+MIT. Ver [LICENSE](LICENSE).
