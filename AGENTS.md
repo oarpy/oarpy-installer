@@ -42,6 +42,7 @@ No declarar que algo funciona sin evidencia (salida real de los comandos).
 | Flavors o plan de repos | `npm run repo-check` (red, sin root) |
 | Plan de instalación | `node vm/run.ts matrix` y los casos base (`node vm/run.ts all`); al terminar, `node vm/run.ts clean` |
 | UI | `npm run screenshots` |
+| `install.sh` | `npm test` (`test/install-sh.test.ts`, sin red) y `node vm/run.ts curl-arch` |
 
 Las pruebas de VM necesitan QEMU/KVM y la ISO (`vm/fetch-iso.sh`); ver `vm/README.md`.
 

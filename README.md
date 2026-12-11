@@ -22,6 +22,52 @@ una shell `arch-chroot /mnt` para que instales a mano tu repo de escritorio.
   5. si el disco no es virtio, hace falta `OARPY_I_KNOW_THIS_WIPES=<ruta exacta>`.
 - Probado de punta a punta solo en VMs QEMU.
 
+## Instalación rápida
+
+> **⚠ Prototipo.** El modo real (`--real`) **BORRA el disco elegido** y solo corre dentro
+> de la ISO live oficial de Arch. Por defecto todo es una simulación (dry-run).
+
+`install.sh` solo descarga el código, instala Node >= 24 si estás en la ISO live de Arch y
+lanza la app; no particiona ni toca discos. Los argumentos después de `--` se pasan a
+`node app.ts`. Leé el script antes de ejecutarlo:
+
+```
+curl -fsSL https://raw.githubusercontent.com/oarpy/oarpy-installer/main/install.sh | less
+```
+
+Simulación (dry-run, no ejecuta nada):
+
+```
+curl -fsSL https://raw.githubusercontent.com/oarpy/oarpy-installer/main/install.sh | bash
+```
+
+Instalación real, **solo dentro de la ISO live de Arch (borra el disco elegido)**:
+
+```
+curl -fsSL https://raw.githubusercontent.com/oarpy/oarpy-installer/main/install.sh | bash -s -- --real
+```
+
+Alternativa sin pipe (mantiene la terminal interactiva en stdin):
+
+```
+bash <(curl -fsSL https://raw.githubusercontent.com/oarpy/oarpy-installer/main/install.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/oarpy/oarpy-installer/main/install.sh) --real
+```
+
+Con `curl | bash` la TUI toma el teclado de `/dev/tty`; si no existe, usá la forma `bash <(curl ...)`.
+
+Variables de entorno: `OARPY_REF` (rama, tag o commit; por defecto `main`, conviene fijar un
+tag o commit), `OARPY_SHA256` (verifica el tarball), `OARPY_DIR` (carpeta de descarga),
+`OARPY_KEEP=1` (no borrar la descarga), `OARPY_SRC=<dir>` (usa un checkout local, sin descarga),
+`OARPY_SKIP_NPM=1`.
+
+```
+curl -fsSL https://raw.githubusercontent.com/oarpy/oarpy-installer/main/install.sh | OARPY_REF=<tag-o-commit> bash
+```
+
+Fuera de la ISO live el script no instala nada: si falta Node >= 24 te dice cómo instalarlo
+y sale con 1. `--real` fuera de la ISO live sigue rechazado por la puerta de seguridad 1.
+
 ## Uso
 
 ```

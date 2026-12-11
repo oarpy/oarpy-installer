@@ -42,6 +42,7 @@ Definidos en la tabla `CASES` de `run.ts`. Todos usan las respuestas
 | `cachyos-v3` | Haswell | repos `cachyos-v3*`, mirrorlist v3 (no v4), `pacman -Si` desde `[cachyos-v3]` |
 | `cachyos-v4` | Skylake-Server | repos `cachyos-v4*`, mirrorlist v4 (no v3), `pacman -Si` desde `[cachyos-v4]` |
 | `cachyos-v2-blocked` | Nehalem | el instalador debe negarse (sin fase 2) |
+| `curl-arch` | host | como `arch`, pero la fase 1 corre `cat /oarpy/install.sh \| bash -s -- --real --headless --answers ...` con `OARPY_REF=main` y sin `OARPY_SRC`: el script instala nodejs+npm, baja el codigo publicado de GitHub (`main`), corre `npm ci` y la instalacion real (necesita red) |
 
 QEMU 11 no trae modelos nombrados `x86-64-v2/v3/v4`: se usan modelos reales con
 exactamente esos niveles (Nehalem = v2, Haswell = v3, Skylake-Server = v4, sin

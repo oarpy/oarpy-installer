@@ -42,12 +42,15 @@ type Case = {
   mirror?: { has: string; hasNot?: string }
   /** repo del nivel del que se pide un paquete con pacman -Si */
   levelRepo?: string
+  /** instala con install.sh (desde /oarpy, via pipe) en vez de pacman -Sy nodejs + node /oarpy/app.ts: el script baja nodejs/npm y el codigo publicado en GitHub */
+  curl?: boolean
 }
 const CASES: Record<string, Case> = {
   arch: { base: "arch", cpu: "host" },
   cachyos: { base: "cachyos", cpu: "host" },
   omarchy: { base: "omarchy", cpu: "host" },
   endeavouros: { base: "endeavouros", cpu: "host" },
+  "curl-arch": { base: "arch", answers: "arch", cpu: "host", curl: true },
   "arch-luks": { base: "arch", cpu: "host", luks: true, bootloader: "systemd-boot" },
   "arch-grub": { base: "arch", cpu: "host", luks: false, bootloader: "grub" },
   "cachyos-luks-grub": { base: "cachyos", cpu: "host", luks: true, bootloader: "grub", level: "znver4" },
@@ -315,7 +318,7 @@ async function liveLogin(ser: Serial, qemu: Qemu) {
   await Promise.race([wait, dead])
 }
 
-async function liveSetup(ser: Serial) {
+async function liveSetup(ser: Serial, withNode = true) {
   const step = async (label: string, cmd: string, t: number) => {
     log(label)
     const r = await ser.run(cmd, t)
@@ -325,6 +328,7 @@ async function liveSetup(ser: Serial) {
   await step("montando 9p /oarpy", "mkdir -p /oarpy && mount -t 9p -o trans=virtio,version=9p2000.L oarpy /oarpy && ls /oarpy/app.ts", 60_000)
   await step("esperando red", "timeout 300 sh -c 'until curl -fsI -o /dev/null https://geo.mirror.pkgbuild.com/; do sleep 2; done'", 330_000)
   await step("esperando pacman-init (keyring)", "timeout 300 sh -c 'until systemctl is-active --quiet pacman-init.service; do sleep 2; done'", 330_000)
+  if (!withNode) return
   await step("pacman -Sy nodejs", "pacman -Sy --noconfirm nodejs >/tmp/pacman-node.log 2>&1 || { tail -15 /tmp/pacman-node.log; false; }", 600_000)
 }
 
@@ -407,11 +411,17 @@ async function install(id: string, c: Case, logFile: string, secrets: string[]):
     log(`${id}: arrancando ISO live (cpu ${c.cpu})`)
     env = await bootLive(id, disk, vars, logFile, c.cpu, secrets)
     await liveLogin(env.ser, env.qemu)
-    await liveSetup(env.ser)
-    info = await captureCpu(env.ser)
-    console.log(`  CPU live: ${info.cpu} | detectado=${info.detected} | ld.so=${info.ldso} | avx512_bf16=${info.avx512_bf16}`)
+    await liveSetup(env.ser, !c.curl)
+    // curl-arch: sin node todavia; install.sh lo instala, asi que no se captura la CPU con node.
+    if (!c.curl) info = await captureCpu(env.ser)
+    if (!c.curl) console.log(`  CPU live: ${info.cpu} | detectado=${info.detected} | ld.so=${info.ldso} | avx512_bf16=${info.avx512_bf16}`)
     log(`${id}: ejecutando instalador (timeout 45 min)`)
-    const r = await env.ser.run(`node /oarpy/app.ts --real --headless --answers /oarpy/vm/answers/${answersOf(id, c)}.json`, INSTALL_TIMEOUT)
+    const answersPath = `/oarpy/vm/answers/${answersOf(id, c)}.json`
+    // curl-arch: install.sh por pipe (como `curl | bash`), sin OARPY_SRC: instala nodejs+npm y baja el codigo de GitHub.
+    const cmd = c.curl
+      ? `cat /oarpy/install.sh | OARPY_REF=main bash -s -- --real --headless --answers ${answersPath}`
+      : `node /oarpy/app.ts --real --headless --answers ${answersPath}`
+    const r = await env.ser.run(cmd, INSTALL_TIMEOUT)
     if (c.blocked) {
       record(checks, "instalador sale con codigo != 0", r.code !== 0, `codigo ${r.code}`)
       record(checks, "mensaje 'Tu CPU no soporta x86-64-v3'", /Tu CPU no soporta x86-64-v3/.test(r.out), r.out.split("\n").slice(-3).join(" | "))

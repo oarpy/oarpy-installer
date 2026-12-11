@@ -450,6 +450,53 @@ vista dry-run (`displayCommand`) sigue mostrando `printf %s 'ana:<contraseña>' 
   vendor que `requiredPackages`, vía `ucodePackage`).
 - `kernelParams` en la entrada de arranque (y en GRUB).
 
+### Arranque con curl (`install.sh`)
+
+`install.sh` (raíz del repo) permite arrancar con un solo comando, sin clonar nada:
+
+```
+curl -fsSL https://raw.githubusercontent.com/oarpy/oarpy-installer/main/install.sh | bash -s -- --real --headless --answers <archivo.json>
+```
+
+Qué hace, en orden:
+
+1. Descarga el tarball de `OARPY_REF` desde `codeload.github.com` (por defecto `main`), lo
+   verifica si hay `OARPY_SHA256`, imprime el commit (leído del encabezado pax del tarball) y lo
+   extrae en un directorio temporal.
+2. Si falta Node >= 24 o npm, los instala con `pacman -Sy --noconfirm --needed nodejs npm`
+   **solo** dentro del ISO live de Arch y como root; en cualquier otro entorno aborta con
+   instrucciones y no toca el sistema.
+3. Corre `npm ci --omit=dev`.
+4. Lanza `node app.ts` con los argumentos recibidos. Con `--headless` no usa terminal; si no, la
+   TUI lee de `/dev/tty` cuando el script llega por pipe (si no hay `/dev/tty`, falla y sugiere
+   `bash <(curl ...)`).
+5. Al salir borra el temporal (salvo `OARPY_KEEP=1`) y propaga el código de salida.
+
+El script nunca es destructivo por sí mismo: no particiona ni toca discos. El modo real sigue
+gobernado por las cinco puertas de seguridad de la app.
+
+Variables de entorno:
+
+| Variable | Efecto |
+| --- | --- |
+| `OARPY_REF` | rama, tag o commit a descargar (default `main`) |
+| `OARPY_DIR` | directorio de trabajo; si se define, no se borra |
+| `OARPY_SRC` | checkout local con `app.ts`: no descarga nada |
+| `OARPY_KEEP=1` | conserva el temporal |
+| `OARPY_SHA256` | sha256 esperado del tarball; si no coincide, aborta |
+| `OARPY_SKIP_NPM=1` | omite `npm ci` |
+
+Riesgos:
+
+- Con `main` sin fijar se ejecuta lo que haya en la rama en ese momento, como root en el live.
+- `raw.githubusercontent.com` cachea unos 5 minutos: el `install.sh` servido puede no ser el último.
+- `pacman -Sy` en el live es una actualización parcial (refresca las bases sin actualizar el
+  resto); aceptable en un ISO efímero, no en un sistema instalado.
+- `npm ci` y el tarball usan el espacio en RAM/cow del ISO live; con poca RAM puede fallar.
+
+Recomendación: fijar `OARPY_REF` a un tag o commit y `OARPY_SHA256` al hash del tarball
+correspondiente.
+
 ## 13. Pruebas
 
 Tres capas, de la más barata a la más real. Resultados al 2026-12-10/11.
@@ -462,7 +509,7 @@ Tres capas, de la más barata a la más real. Resultados al 2026-12-10/11.
 
 ### `npm test`
 
-`node --test` sobre `test/*.test.ts`: **118 tests, 118 pasan, 0 fallan** (corrida del 2026-12-10).
+`node --test` sobre `test/*.test.ts`: **123 tests, 122 pasan, 1 omitido** (shellcheck no está instalado; corrida del 2026-12-10).
 No usa red ni toca el host; los snippets de bash del plan se ejecutan contra archivos falsos.
 
 ### `npm run repo-check`
@@ -499,6 +546,9 @@ Resultados (fuente: `vm/logs/matrix-summary.txt`, `vm/logs/summary.txt` y los lo
 | `cachyos-v3` (Haswell) | PASS 14/14 | `7.3.8-1-cachyos` | `cachyos-v3 cachyos-core-v3 cachyos-extra-v3 cachyos core extra` | v3 | 4m19s |
 | `cachyos-v4` (Skylake-Server) | PASS 14/14 | `7.3.8-1-cachyos` | `cachyos-v4 cachyos-core-v4 cachyos-extra-v4 cachyos core extra` | v4 | 4m12s |
 | `cachyos-v2-blocked` (Nehalem) | PASS 6/6: el instalador se niega (exit 2) y el disco queda intacto | — | — | v2 | 0m29s |
+| `curl-arch` | PASS 11/11 | `7.3.8-arch1-1` | `core extra` | — | 4m05s |
+
+El caso `curl-arch` corre `cat install.sh | bash -s -- --real --headless …` dentro del ISO live, sin Node preinstalado, y descarga el código publicado desde GitHub (no el checkout local).
 
 Los casos base se corrieron primero con un conjunto de 10 chequeos (el chequeo de `cmdline` se agregó después); `arch` se volvió a correr tras la matriz con 11 chequeos. La columna de nivel de CPU de los flavors que no son CachyOS es lo que detectó el instalador (solo afecta a los repos de CachyOS).
 
